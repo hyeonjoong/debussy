@@ -114,6 +114,42 @@ def test_cli_skips_an_empty_file_and_analyses_the_rest(tmp_path, short_wav,
     assert "reshape" not in err
 
 
+# --- Digital silence and dynamic range -----------------------------------------
+# Windows of exact zeros used to enter the p95-p5 span at the -200 dB floor of
+# the log, so a stimulus with a silent gap reported its distance to that floor.
+# Four BELL-001 breathing stimuli in the published benchmark came out at 162.6
+# and 176.9 dB this way.
+
+def test_silent_gaps_do_not_set_the_dynamic_range(tmp_path):
+    from debussy._core import dynamic_range_db
+    t = np.arange(int(SR * 0.5)) / SR
+    tone = 0.3 * np.sin(2 * np.pi * 440 * t)
+    y = np.concatenate([tone, np.zeros(SR), 0.03 * tone, np.zeros(SR)])
+    dr = dynamic_range_db(y, SR)
+    # The two tones are 20 dB apart; windows straddling a tone's edge add a
+    # little. Counting the silence put this near 180 dB.
+    assert 15.0 < dr < 40.0, dr
+
+
+def test_streamed_and_in_memory_dynamic_range_agree_on_silent_gaps(tmp_path):
+    from debussy._core import _stream_level_metrics, dynamic_range_db
+    t = np.arange(int(SR * 0.5)) / SR
+    y = np.tile(np.concatenate([0.3 * np.sin(2 * np.pi * 440 * t),
+                                np.zeros(SR)]), 4)
+    p = tmp_path / "gaps.wav"
+    sf.write(p, y.astype(np.float32), SR, subtype="FLOAT")
+    streamed = _stream_level_metrics(str(p))["dynamic_range_db"]
+    # Streamed windows do not overlap and the in-memory ones do, so the few
+    # windows straddling an edge differ; both were near 180 dB before.
+    assert streamed < 10.0, streamed
+    assert abs(streamed - dynamic_range_db(y, SR)) < 6.0
+
+
+def test_all_silent_clip_has_zero_dynamic_range():
+    from debussy._core import dynamic_range_db
+    assert dynamic_range_db(np.zeros(SR * 2), SR) == 0.0
+
+
 # --- Tempo on clips shorter than the validated range ---------------------------
 # The test that withholds tempo from beatless audio was validated from 15 s.
 # Below that it still runs, and 3 s of pink noise passed it at 129 BPM, so a
