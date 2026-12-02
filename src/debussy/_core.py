@@ -923,13 +923,37 @@ _NDIG = {
     "hnr_db": 2, "spectral_flatness": 4,
 }
 
+# Samples at or above this magnitude count as pinned at digital full scale.
+CLIP_LEVEL = 0.999
+UNCALIBRATED_NOTE = "LAeq in dBFS-A (uncalibrated)"
+
+
+def _clipping_note(n_clip: int, file: str, suppress_warnings: bool) -> str:
+    """Warn (unless suppressed) about ``n_clip`` full-scale samples in
+    ``file`` and return the note recorded on the Result, or "" if none."""
+    if not n_clip:
+        return ""
+    if not suppress_warnings:
+        warnings.warn(
+            f"input appears to clip: {n_clip} sample(s) at digital full scale "
+            f"(|amplitude| >= {CLIP_LEVEL}) in {file}; level and spectral "
+            f"metrics may be distorted.",
+            UserWarning, stacklevel=3,
+        )
+    return f"clipping: {n_clip} full-scale sample(s)"
+
 
 def _result_from_signal(y: np.ndarray, fs: int, file: str, duration_s: float,
                         lyrics: str, delivery: str,
                         calibration_offset_db: float = 0.0,
                         extra_note: str = "", analysis_mode: str = "full",
-                        suppress_warnings: bool = False) -> Result:
-    """Compute a full Result from an in-memory mono signal."""
+                        suppress_warnings: bool = False,
+                        whole_file_notes: bool = True) -> Result:
+    """Compute a full Result from an in-memory mono signal.
+
+    ``whole_file_notes=False`` is for probes: the calibration and clipping
+    notes describe the whole file, so :func:`analyse` adds them once from the
+    streamed file instead of warning and noting per probe."""
     import librosa  # lazy
 
     laeq = laeq_dbfs(y, fs) + calibration_offset_db
@@ -941,15 +965,10 @@ def _result_from_signal(y: np.ndarray, fs: int, file: str, duration_s: float,
     # Clip detection: samples at digital full scale mean the source clipped on
     # capture, which distorts every level and spectral metric. Warn once (unless
     # suppressed) and annotate the Result so downstream reports can flag it.
-    n_clip = int(np.count_nonzero(np.abs(y) >= 0.999)) if y.size else 0
-    clipped = peak >= 0.999 and n_clip > 0
-    if clipped and not suppress_warnings:
-        warnings.warn(
-            f"input appears to clip: {n_clip} sample(s) at digital full scale "
-            f"(|amplitude| >= 0.999) in {file}; level and spectral metrics may "
-            f"be distorted.",
-            UserWarning, stacklevel=2,
-        )
+    clip_note = ""
+    if whole_file_notes:
+        n_clip = int(np.count_nonzero(np.abs(y) >= CLIP_LEVEL)) if y.size else 0
+        clip_note = _clipping_note(n_clip, file, suppress_warnings)
 
     att = attack_times_ms(y, fs, librosa)
     agree = beat_agreement(y, fs, librosa)
@@ -966,10 +985,10 @@ def _result_from_signal(y: np.ndarray, fs: int, file: str, duration_s: float,
     psy = psychoacoustics(y, fs, suppress_warnings=suppress_warnings)
 
     notes = []
-    if calibration_offset_db == 0.0:
-        notes.append("LAeq in dBFS-A (uncalibrated)")
-    if clipped:
-        notes.append(f"clipping: {n_clip} full-scale sample(s)")
+    if whole_file_notes and calibration_offset_db == 0.0:
+        notes.append(UNCALIBRATED_NOTE)
+    if clip_note:
+        notes.append(clip_note)
     if abrupt["n"] and not trunc["n"]:
         notes.append(
             f"{abrupt['n']} of {abrupt['n_transitions']} ending(s) detected as "
@@ -1037,11 +1056,11 @@ def _result_from_signal(y: np.ndarray, fs: int, file: str, duration_s: float,
 def _stream_level_metrics(path: str, calibration_offset_db: float = 0.0,
                           win_ms: float = 50.0) -> dict:
     """Whole-file LAeq (A-weighted energy), dynamic range (p95-p5 of short-term
-    RMS) and crest factor, computed by streaming the file in blocks. These are
-    cheap O(n) operations, so for long files they are computed exactly over the
-    WHOLE recording rather than estimated from probes — unlike the dynamic
-    range, in particular, a few short probes cannot capture the true quiet-to-
-    loud span of a long piece."""
+    RMS), crest factor and full-scale sample count, computed by streaming the
+    file in blocks. These are cheap O(n) operations, so for long files they are
+    computed exactly over the WHOLE recording rather than estimated from probes
+    — unlike the dynamic range, in particular, a few short probes cannot capture
+    the true quiet-to-loud span of a long piece."""
     import scipy.signal as sps
     info = sf.info(path)
     fs = int(info.samplerate)
@@ -1054,6 +1073,7 @@ def _stream_level_metrics(path: str, calibration_offset_db: float = 0.0,
     sum_sq = 0.0        # broadband energy → global RMS for crest
     n_tot = 0
     peak = 0.0
+    n_clip = 0          # samples at digital full scale, anywhere in the file
     st_db = []          # short-term RMS levels (dB) → dynamic range
     carry = np.empty(0, dtype=np.float64)
 
@@ -1064,6 +1084,7 @@ def _stream_level_metrics(path: str, calibration_offset_db: float = 0.0,
         block = np.asarray(block, dtype=np.float64)
         if block.size:
             peak = max(peak, float(np.max(np.abs(block))))
+            n_clip += int(np.count_nonzero(np.abs(block) >= CLIP_LEVEL))
         sum_sq += float(np.sum(block * block)); n_tot += block.size
         ya, zi = sps.sosfilt(sos, block, zi=zi)
         sum_sq_a += float(np.sum(ya * ya)); n_a += ya.size
@@ -1087,7 +1108,8 @@ def _stream_level_metrics(path: str, calibration_offset_db: float = 0.0,
         dr = 0.0
     return {"laeq_dbfs_a": round(float(laeq), 2),
             "dynamic_range_db": round(dr, 2),
-            "crest_factor_db": round(crest, 2) if crest is not None else None}
+            "crest_factor_db": round(crest, 2) if crest is not None else None,
+            "n_clip": n_clip}
 
 
 def _pool_tempo(windows: list) -> dict:
@@ -1275,23 +1297,35 @@ def analyse(path: str, lyrics: str = "unknown", delivery: str = "unknown",
 
     results = [_result_from_signal(p, fs, "probe", round(len(p) / fs, 3),
                                    lyrics, delivery, calibration_offset_db,
-                                   suppress_warnings=suppress_warnings)
+                                   suppress_warnings=suppress_warnings,
+                                   whole_file_notes=False)
                for p in probes]
     # Level metrics (esp. dynamic range) cannot be recovered from short probes,
-    # so compute them exactly over the whole file by streaming.
+    # so compute them exactly over the whole file by streaming. Clipping is
+    # counted in the same pass, so it is found wherever it falls, not only
+    # inside a probe, and warned about once for the file rather than per probe.
     level = _stream_level_metrics(path, calibration_offset_db)
     # The tempo applicability test is not valid on 3 s probes, so tempo comes
     # from windows as long as the shortest excerpt it was validated on.
     tempo = _probe_tempo(path, total, fs, n_probes)
+    notes = []
+    if calibration_offset_db == 0.0:
+        notes.append(UNCALIBRATED_NOTE)
+    clip_note = _clipping_note(level["n_clip"], os.path.basename(path),
+                               suppress_warnings)
+    if clip_note:
+        notes.append(clip_note)
     analysed_s = int(len(results) * PROBE_S)
     pct = 100.0 * analysed_s / dur if dur else 0.0
-    note = (f"probe-based: {len(results)}x{PROBE_S:.0f}s probes (~{analysed_s}s, "
-            f"{pct:.1f}% of {dur:.0f}s); level metrics exact (whole-file stream), "
-            f"psychoacoustic/spectral = median across probes, tempo from "
-            f"{n_probes}x{TEMPO_TEST_MIN_DURATION_S:.0f}s windows; coverage is a "
-            f"sample so 'clean' is NOT certified")
+    notes.append(
+        f"probe-based: {len(results)}x{PROBE_S:.0f}s probes (~{analysed_s}s, "
+        f"{pct:.1f}% of {dur:.0f}s); level metrics exact (whole-file stream), "
+        f"psychoacoustic/spectral = median across probes, tempo from "
+        f"{n_probes}x{TEMPO_TEST_MIN_DURATION_S:.0f}s windows; coverage is a "
+        f"sample so 'clean' is NOT certified")
     return _aggregate_probes(results, os.path.basename(path), round(dur, 3),
-                             fs, lyrics, delivery, note, level, tempo)
+                             fs, lyrics, delivery, "; ".join(notes), level,
+                             tempo)
 
 
 def print_report(r: Result) -> None:

@@ -32,6 +32,10 @@ distorts level and spectral metrics. Re-export the stimulus with headroom (peak
 below 0 dBFS). The warning is recorded in `Result.notes`; `suppress_warnings=True`
 silences the warning but keeps the note.
 
+For a file analysed from probes (see below), full-scale samples are counted over
+the whole file while the level metrics are streamed, not only inside the probes,
+and the warning is issued once for the file.
+
 ## Analysis of a long file seems approximate
 
 Files longer than `DEBUSSY_MAX_ANALYZE_S` (default 50 s) use probe-based

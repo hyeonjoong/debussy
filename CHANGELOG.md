@@ -42,6 +42,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   15 s windows, and tempo is withheld when the pooled `beat_agreement` or
   `onset_flux` falls below its reference value. Files analysed in full,
   including every benchmark track, are unchanged.
+- In probe mode, `Result.notes` now records clipping and the uncalibrated-LAeq
+  note, as it does for files analysed in full. Both were dropped with the
+  per-probe notes, so a clipped file longer than `DEBUSSY_MAX_ANALYZE_S` came
+  back with no `clipping` note. Full-scale samples are now counted over the
+  whole file in the level-metrics stream, so clipping between probes is found
+  too, and the warning is issued once naming the file instead of once per
+  probe naming "probe". Files analysed in full are unchanged.
 
 ## [0.5.1] - 2026-10-29
 
