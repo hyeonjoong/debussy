@@ -92,6 +92,18 @@ write_csv([r1, r2, r3], "report.csv")   # appends; header written once
 schema. A report started with a release that had different fields raises
 `ValueError` and is left untouched; write to a new file instead.
 
+```python
+from debussy import analyze_audio, write_html_report
+paths = ["a.wav", "b.wav"]
+write_html_report([analyze_audio(p) for p in paths], "report.html",
+                  audio_paths=paths)
+```
+
+`write_html_report` writes the listening report described under
+[Command line](../cli.md#listening-report): one row per result with an audio
+player, sortable columns and every `Result` field embedded as JSON. Pass
+`errors=[(path, message), ...]` to list files that could not be analysed.
+
 ## Family submodules
 
 The per-family functions below are the building blocks `analyze_audio()`

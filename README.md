@@ -141,6 +141,13 @@ from debussy import tier1_compliance, format_compliance
 print(format_compliance(result))
 ```
 
+A whole folder from the command line, with an HTML report that has a Play
+button on every row so the stimuli can be heard next to their measurements:
+
+```bash
+debussy stimuli/ --report report.html --csv report.csv
+```
+
 ## Validation
 
 DEBUSSY has been validated on a **60-track open-dataset + clinical benchmark**:
