@@ -241,6 +241,14 @@ _TEMPO_TEST_SR = 22050
 TEMPO_TEST_MIN_DURATION_S = 15.0
 
 
+def _short_tempo_note(duration_s: float) -> str:
+    """Note recorded when a tempo is reported for a clip shorter than
+    :data:`TEMPO_TEST_MIN_DURATION_S`."""
+    return (f"tempo from a {duration_s:.1f} s clip: the test that withholds "
+            f"tempo from beatless audio is validated from "
+            f"{TEMPO_TEST_MIN_DURATION_S:.0f} s, so tempo_bpm is unverified")
+
+
 def _beat_f_measure(ref: np.ndarray, est: np.ndarray, tol: float = 0.07) -> float:
     """Beat-tracking F-measure between two beat sequences, 70 ms tolerance."""
     if len(ref) == 0 or len(est) == 0:
@@ -1003,6 +1011,12 @@ def _result_from_signal(y: np.ndarray, fs: int, file: str, duration_s: float,
     for k in ("_roughness_err", "_sharpness_err"):
         if psy.get(k):
             notes.append(f"{k.strip('_')}: {psy[k]}")
+    # The withholding rule still runs on short clips, but on 3 s of pink noise
+    # it passed and reported 129 BPM. Say so next to the number, since a CSV
+    # column cannot. Probes get their tempo from longer windows (_probe_tempo).
+    if (whole_file_notes and bpm is not None
+            and duration_s < TEMPO_TEST_MIN_DURATION_S):
+        notes.append(_short_tempo_note(duration_s))
     if extra_note:
         notes.append(extra_note)
 
