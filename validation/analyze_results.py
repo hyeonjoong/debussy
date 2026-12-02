@@ -159,8 +159,11 @@ def make_figure(groups, out_base: Path) -> None:
             pval = stats.mannwhitneyu(a, b, alternative="two-sided").pvalue
         except ValueError:
             pval = float("nan")
-        ax.set_title(f"{label}{' *' if pval < 0.05 else ''}\n"
-                     f"A vs B: d={delta:+.2f}, p={pval:.3f}", fontsize=9)
+        # The paper's caption calls the effect size Cliff's delta; a bare "d"
+        # reads as Cohen's d. The CSV keeps the ASCII parameter names.
+        shown = label.replace("slope beta", "slope β")
+        ax.set_title(f"{shown}{' *' if pval < 0.05 else ''}\n"
+                     f"A vs B: δ={delta:+.2f}, p={pval:.3f}", fontsize=9)
         ax.set_xticks([1, 2, 3])
         ax.set_xticklabels([f"A\nn={a.size}", f"B\nn={b.size}", f"C\nn={c.size}"], fontsize=8)
         ax.tick_params(axis="y", labelsize=7.5)

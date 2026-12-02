@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (changes published values)
+
+- Dynamic range no longer counts digital silence. Windows of exact zeros
+  entered the p95-p5 span at the -200 dB floor of the log, so a stimulus with
+  a silent gap reported its distance to that floor rather than its own range.
+  Windows at or below `DIGITAL_SILENCE_DB` (-160 dBFS, below anything 16- or
+  24-bit audio can hold) are now left out, in both the in-memory and the
+  streamed path. In the 60-track benchmark this moves 33 of 60 values: four
+  BELL-001 breathing stimuli go from 162.6 and 176.9 dB to 61.0 and 47.1 dB,
+  and the DEAM tracks, whose excerpts end in one silent window, move by 0.01
+  to 0.34 dB. In `summary_statistics.csv` the C median goes from 65.63 to
+  58.665 dB and the A and B medians from 7.8 and 11.695 to 7.78 and 11.68; the
+  effect sizes, p and q are unchanged, and no other row changes. Figure 1 is
+  regenerated, and labels Cliff's delta and the spectral slope with the
+  Greek letters the caption uses. The 300-track sensitivity draws are not
+  recomputed here (their audio is excerpted on the fly); one row of
+  `parameters_sensitivity_n150.csv` (LB132, 188.35 dB) shows the same artefact.
+
 ### Added
 
 - The Zenodo DOI, in the README badge, the README's citation section and

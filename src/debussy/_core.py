@@ -89,9 +89,30 @@ def laeq_dbfs(y: np.ndarray, fs: int) -> float:
     return 20.0 * np.log10(rms + 1e-20)
 
 
+#: Short-term level at or below which a window counts as digital silence and is
+#: left out of the dynamic range. Exact zeros sit at the -200 dB floor of the
+#: log; 16-bit audio cannot go below about -96 dBFS and a lone 24-bit LSB in a
+#: 50 ms window is about -172 dBFS, so nothing audible is dropped.
+DIGITAL_SILENCE_DB = -160.0
+
+
+def _dynamic_range_from_levels(db: np.ndarray) -> float:
+    """p95-p5 span of short-term levels, ignoring digital silence.
+
+    Silence between events used to enter at the -200 dB floor, so a clip with
+    a gap reported its distance to that floor: four BELL-001 breathing stimuli
+    in the published benchmark came out at 162.6 and 176.9 dB. A clip that is
+    silent throughout has no span, so 0 dB, as before."""
+    db = db[db > DIGITAL_SILENCE_DB]
+    if db.size == 0:
+        return 0.0
+    return float(np.percentile(db, 95) - np.percentile(db, 5))
+
+
 def dynamic_range_db(y: np.ndarray, fs: int, win_ms: float = 50.0) -> float:
     """Crest-style dynamic range: difference between 95th and 5th percentile
-    of short-term RMS levels (dB)."""
+    of short-term RMS levels (dB), over the windows that are not digital
+    silence (see :data:`DIGITAL_SILENCE_DB`)."""
     win = max(1, int(fs * win_ms / 1000))
     hop = max(1, win // 2)
     # A clip of one window or less holds at most a single short-term RMS value,
@@ -109,7 +130,7 @@ def dynamic_range_db(y: np.ndarray, fs: int, win_ms: float = 50.0) -> float:
         for i in range(0, len(y) - win, hop)
     ])
     db = 20.0 * np.log10(rms + 1e-20)
-    return float(np.percentile(db, 95) - np.percentile(db, 5))
+    return _dynamic_range_from_levels(db)
 
 
 # ---------- Attack time ----------
@@ -1102,8 +1123,7 @@ def _stream_level_metrics(path: str, calibration_offset_db: float = 0.0,
     rms_tot = np.sqrt(sum_sq / max(n_tot, 1) + 1e-20)
     crest = float(20.0 * np.log10(peak / rms_tot)) if peak > 0 else None
     if st_db:
-        alldb = np.concatenate(st_db)
-        dr = float(np.percentile(alldb, 95) - np.percentile(alldb, 5))
+        dr = _dynamic_range_from_levels(np.concatenate(st_db))
     else:
         dr = 0.0
     return {"laeq_dbfs_a": round(float(laeq), 2),
