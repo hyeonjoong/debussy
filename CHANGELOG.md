@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `-j N` / `--jobs N` analyses up to N files at once in separate processes;
+  `--jobs auto` uses every CPU core. Output keeps the input order, and the
+  values are identical to a one-at-a-time run. Worker processes are limited to
+  one BLAS/OpenMP thread each so they do not compete for the same cores.
+
 ## [0.6.0] - 2026-12-02
 
 ### Fixed (changes published values)

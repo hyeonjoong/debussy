@@ -145,8 +145,11 @@ A whole folder from the command line, with an HTML report that has a Play
 button on every row so the stimuli can be heard next to their measurements:
 
 ```bash
-debussy stimuli/ --report report.html --csv report.csv
+debussy stimuli/ --report report.html --csv report.csv --jobs auto
 ```
+
+`--jobs auto` analyses several files at once, one per CPU core; leave it out to
+go one file at a time.
 
 ## Validation
 

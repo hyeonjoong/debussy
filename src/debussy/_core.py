@@ -2068,9 +2068,82 @@ def _expand_inputs(paths: list) -> list:
     return out
 
 
-def main() -> int:
+def _cli_analyse(path: str, opts: dict) -> tuple:
+    """Analyse one file for the CLI: ``(Result or None, error or None,
+    seconds)``. Top-level so worker processes can import it."""
     import time
 
+    if opts.get("suppress_warnings"):
+        # librosa warns when a frame is longer than a short clip's onset
+        # envelope. It is harmless, and in a 200-file run it landed in the
+        # middle of a progress line. Set per file because importing mosqito
+        # puts a "default" filter in front of any set earlier.
+        warnings.filterwarnings("ignore", message=r"n_fft=\d+ is too large",
+                                category=UserWarning)
+    t0 = time.monotonic()
+    try:
+        r = analyse(path, **opts)
+    except Exception as e:
+        return None, str(e), time.monotonic() - t0
+    return r, None, time.monotonic() - t0
+
+
+#: Thread-pool variables pinned to 1 in worker processes, so that N workers
+#: on N cores do not each start a BLAS or OpenMP pool of N threads.
+_SINGLE_THREAD_ENV = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
+                      "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS",
+                      "NUMBA_NUM_THREADS")
+
+
+def _cpu_count() -> int:
+    n = getattr(os, "process_cpu_count", os.cpu_count)()
+    return max(1, n or 1)
+
+
+def _jobs_arg(value: str) -> int:
+    if value == "auto":
+        return _cpu_count()
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected a positive integer or 'auto'")
+    if n < 1:
+        raise argparse.ArgumentTypeError("expected a positive integer or 'auto'")
+    return n
+
+
+def _run_parallel(files: list, opts: dict, jobs: int):
+    """Yield ``(index, Result or None, error or None, seconds)`` as files
+    finish, analysing up to ``jobs`` at once in separate processes."""
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+
+    saved = {k: os.environ.get(k) for k in _SINGLE_THREAD_ENV}
+    for k in _SINGLE_THREAD_ENV:
+        os.environ.setdefault(k, "1")
+    try:
+        ex = ProcessPoolExecutor(max_workers=jobs)
+        try:
+            futures = {ex.submit(_cli_analyse, p, opts): i for i, p in enumerate(files)}
+            for fut in as_completed(futures):
+                try:
+                    r, err, secs = fut.result()
+                except Exception as e:          # a worker died, e.g. out of memory
+                    r, err, secs = None, f"worker failed: {e}", 0.0
+                yield futures[fut], r, err, secs
+        except BaseException:
+            ex.shutdown(wait=False, cancel_futures=True)
+            raise
+        else:
+            ex.shutdown()
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def main() -> int:
     ap = argparse.ArgumentParser(
         description="Compute the 11-item minimum acoustic reporting guideline for audio file(s).")
     ap.add_argument("files", nargs="+",
@@ -2088,49 +2161,63 @@ def main() -> int:
                     help="Add this dB offset to LAeq for SPL calibration (default 0 — output in dBFS-A)")
     ap.add_argument("--suppress-warnings", action="store_true",
                     help="Silence mosqito's 'resampled to 48 kHz' notice and the full-scale clipping warning")
+    ap.add_argument("-j", "--jobs", type=_jobs_arg, default=1, metavar="N",
+                    help="Analyse up to N files at once in separate processes; 'auto' uses "
+                         f"every CPU core ({_cpu_count()} here). Results keep the input order. "
+                         "Default 1.")
     args = ap.parse_args()
 
-    files = _expand_inputs(args.files)
+    files = []
+    for p in _expand_inputs(args.files):
+        if os.path.exists(p):
+            files.append(p)
+        else:
+            print(f"SKIP (not found): {p}", file=sys.stderr)
     if not files:
         print("no audio files found in: " + ", ".join(args.files), file=sys.stderr)
         return 1
+    opts = dict(lyrics=args.lyrics, delivery=args.delivery,
+                calibration_offset_db=args.calibration_offset_db,
+                suppress_warnings=args.suppress_warnings)
     brief = bool(args.report)
     n = len(files)
-    results, analysed_paths, errors = [], [], []
-    for i, p in enumerate(files):
-        if not os.path.exists(p):
-            print(f"SKIP (not found): {p}", file=sys.stderr)
-            continue
-        if brief:
-            print(f"[{i + 1}/{n}] {p} ", end="", flush=True)
-        else:
-            if i > 0:
-                print()
-            print(f"=== {p} ===")
-        if args.suppress_warnings:
-            # librosa warns when a frame is longer than a short clip's onset
-            # envelope. It is harmless, and in a 200-file run it landed in the
-            # middle of a progress line. Set per file because importing
-            # mosqito puts a "default" filter in front of any set earlier.
-            warnings.filterwarnings("ignore", message=r"n_fft=\d+ is too large",
-                                    category=UserWarning)
-        t0 = time.monotonic()
-        try:
-            r = analyse(p, lyrics=args.lyrics, delivery=args.delivery,
-                        calibration_offset_db=args.calibration_offset_db,
-                        suppress_warnings=args.suppress_warnings)
-        except Exception as e:
+    jobs = min(args.jobs, n)
+    outcome = [None] * n            # (Result or None, error or None) by input index
+
+    if jobs == 1:
+        for i, p in enumerate(files):
             if brief:
-                print("failed")
-            print(f"  ERROR: {e}", file=sys.stderr)
-            errors.append((p, str(e)))
-            continue
-        if brief:
-            print(f"ok ({time.monotonic() - t0:.1f} s)", flush=True)
-        else:
-            print_report(r)
-        results.append(r)
-        analysed_paths.append(p)
+                print(f"[{i + 1}/{n}] {p} ", end="", flush=True)
+            else:
+                if i > 0:
+                    print()
+                print(f"=== {p} ===")
+            r, err, secs = _cli_analyse(p, opts)
+            outcome[i] = (r, err)
+            if err is not None:
+                if brief:
+                    print("failed")
+                print(f"  ERROR: {err}", file=sys.stderr)
+            elif brief:
+                print(f"ok ({secs:.1f} s)", flush=True)
+            else:
+                print_report(r)
+    else:
+        print(f"analysing {n} file(s), {jobs} at a time", flush=True)
+        for done, (i, r, err, secs) in enumerate(_run_parallel(files, opts, jobs), 1):
+            outcome[i] = (r, err)
+            if err is not None:
+                print(f"[{done}/{n}] {files[i]} failed", flush=True)
+                print(f"  ERROR: {err}", file=sys.stderr)
+            elif brief:
+                print(f"[{done}/{n}] {files[i]} ok ({secs:.1f} s)", flush=True)
+            else:
+                print(f"\n=== {files[i]} ===")
+                print_report(r)
+
+    results = [o[0] for o in outcome if o[1] is None]
+    analysed_paths = [p for p, o in zip(files, outcome) if o[1] is None]
+    errors = [(p, o[1]) for p, o in zip(files, outcome) if o[1] is not None]
 
     status = 0 if results else 1
     if args.csv and results:
