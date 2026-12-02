@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `write_csv` and `--csv` no longer append to a CSV whose header is not the
+  current `Result` schema. `Result` gained fields in 0.4.0, and appending to a
+  report started with 0.3.x wrote the new rows under the old header, so every
+  value after the first missing column sat in the wrong column with no error.
+  It now raises `ValueError` naming the missing and unexpected columns and
+  leaves the file unchanged; the CLI prints the message and exits 1. An
+  existing empty file now gets a header, where before its first data row was
+  read back as one.
 - A file with no audio samples now raises `ValueError` naming the file and
   saying it is empty. It used to fail inside scipy's A-weighting filter with
   "cannot reshape array of size 0 into shape (0)", which the CLI printed as
