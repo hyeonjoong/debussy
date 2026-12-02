@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CITATION.cff` (#10). 10.5281/zenodo.23753201 resolves to the latest
   archived release; 0.5.1 is 10.5281/zenodo.23753202.
 
+### Fixed
+
+- In probe mode, `Result.notes` now records clipping and the uncalibrated-LAeq
+  note, as it does for files analysed in full. Both were dropped with the
+  per-probe notes, so a clipped file longer than `DEBUSSY_MAX_ANALYZE_S` came
+  back with no `clipping` note. Full-scale samples are now counted over the
+  whole file in the level-metrics stream, so clipping between probes is found
+  too, and the warning is issued once naming the file instead of once per
+  probe naming "probe". Files analysed in full are unchanged.
+
 ## [0.5.1] - 2026-10-29
 
 This is the first release archived on Zenodo, which mints a DOI for each

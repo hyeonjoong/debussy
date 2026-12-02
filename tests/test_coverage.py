@@ -109,6 +109,10 @@ def test_streamed_level_matches_whole_file(tmp_path_factory):
     s = _stream_level_metrics(path)
     assert abs(s["laeq_dbfs_a"] - laeq_dbfs(yf, FS)) < 0.05
     assert abs(s["dynamic_range_db"] - dynamic_range_db(yf, FS)) < 0.6
+    # The louder section clips; the streamed count must match a direct one.
+    n_clip = int(np.count_nonzero(np.abs(yf) >= 0.999))
+    assert n_clip > 0
+    assert s["n_clip"] == n_clip
 
 
 @pytest.mark.slow
