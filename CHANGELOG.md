@@ -15,6 +15,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `write_csv` and `--csv` no longer append to a CSV whose header is not the
+  current `Result` schema. `Result` gained fields in 0.4.0, and appending to a
+  report started with 0.3.x wrote the new rows under the old header, so every
+  value after the first missing column sat in the wrong column with no error.
+  It now raises `ValueError` naming the missing and unexpected columns and
+  leaves the file unchanged; the CLI prints the message and exits 1. An
+  existing empty file now gets a header, where before its first data row was
+  read back as one.
+- A file with no audio samples now raises `ValueError` naming the file and
+  saying it is empty. It used to fail inside scipy's A-weighting filter with
+  "cannot reshape array of size 0 into shape (0)", which the CLI printed as
+  the only explanation.
+- In probe mode, `truncation_clicks` and `abrupt_endings` are now summed over
+  the probes and `truncation_max_step_db` is the largest step in any probe.
+  All three were the median across probes, so a long file whose cut-off events
+  fell in fewer than half the probes reported zero, and with six probes a
+  count could come out as 0.5. Files analysed in full are unchanged.
+- Files longer than `DEBUSSY_MAX_ANALYZE_S` no longer get a tempo for
+  broadband noise. Probe mode ran the tempo applicability test on its 3 s
+  probes, which is well under the 15 s it was validated from; with so few
+  beats the trackers rarely disagree, and 60 s of white noise, withheld when
+  analysed whole, was reported at about 123 BPM. The median was also taken
+  only over probes that reported a tempo, so one passing probe was enough.
+  `tempo_bpm`, `beat_agreement` and `onset_flux` now come from evenly spaced
+  15 s windows, and tempo is withheld when the pooled `beat_agreement` or
+  `onset_flux` falls below its reference value. Files analysed in full,
+  including every benchmark track, are unchanged.
 - In probe mode, `Result.notes` now records clipping and the uncalibrated-LAeq
   note, as it does for files analysed in full. Both were dropped with the
   per-probe notes, so a clipped file longer than `DEBUSSY_MAX_ANALYZE_S` came
