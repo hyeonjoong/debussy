@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Linux CI no longer installs ffmpeg, which no test uses. Its 66 MB of
+  dependencies took 7.5 minutes from a slow mirror and ran the install step
+  past its time limit.
 - `write_csv` and `--csv` no longer append to a CSV whose header is not the
   current `Result` schema. `Result` gained fields in 0.4.0, and appending to a
   report started with 0.3.x wrote the new rows under the old header, so every

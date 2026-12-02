@@ -43,7 +43,10 @@ jobs:
             [ "$attempt" = 3 ] && exit 1
             sleep 15
           done
-          sudo apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends libsndfile1 ffmpeg
+          # No test decodes through ffmpeg (soundfile reads every fixture), and its
+          # 66 MB of dependencies took 7.5 min from a slow mirror on 2026-12-02,
+          # running this step out of time. The macOS jobs install nothing.
+          sudo apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends libsndfile1
 
       - name: Install DEBUSSY + test extras
         run: |
