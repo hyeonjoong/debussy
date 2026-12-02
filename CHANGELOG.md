@@ -30,12 +30,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `--report PATH` and `debussy.write_html_report`: a single-file HTML report
+  with an audio player on every row, sortable columns, a file-name filter and
+  playback that moves on to the next row, so a batch of stimuli can be heard
+  next to its measurements. Every `Result` field is embedded as JSON. With
+  `--report` the CLI prints one progress line per file instead of the full
+  report, and a file that fails is listed with its reason rather than dropped.
+- The CLI accepts a folder and analyses the audio files directly inside it, in
+  name order, skipping hidden files such as the `._` copies macOS writes.
+- A tempo from a clip shorter than 15 s now carries a note that it is
+  unverified. The test that withholds tempo from beatless audio was validated
+  from 15 s and still runs on shorter clips, where 3 s of pink noise passed it
+  at 129 BPM. `TEMPO_TEST_MIN_DURATION_S` had been defined but not used.
+
 - The Zenodo DOI, in the README badge, the README's citation section and
   `CITATION.cff` (#10). 10.5281/zenodo.23753201 resolves to the latest
   archived release; 0.5.1 is 10.5281/zenodo.23753202.
 
 ### Fixed
 
+- Linux CI no longer installs ffmpeg, which no test uses. Its 66 MB of
+  dependencies took 7.5 minutes from a slow mirror and ran the install step
+  past its time limit.
 - `write_csv` and `--csv` no longer append to a CSV whose header is not the
   current `Result` schema. `Result` gained fields in 0.4.0, and appending to a
   report started with 0.3.x wrote the new rows under the old header, so every

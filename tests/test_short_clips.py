@@ -148,3 +148,37 @@ def test_streamed_and_in_memory_dynamic_range_agree_on_silent_gaps(tmp_path):
 def test_all_silent_clip_has_zero_dynamic_range():
     from debussy._core import dynamic_range_db
     assert dynamic_range_db(np.zeros(SR * 2), SR) == 0.0
+
+
+# --- Tempo on clips shorter than the validated range ---------------------------
+# The test that withholds tempo from beatless audio was validated from 15 s.
+# Below that it still runs, and 3 s of pink noise passed it at 129 BPM, so a
+# tempo from a short clip carries a note saying it is unverified.
+
+def _click_train(tmp_path, dur_s, bpm=120.0, name="clicks.wav"):
+    y = np.zeros(int(SR * dur_s))
+    for k in range(0, len(y) - 441, int(SR * 60.0 / bpm)):
+        y[k:k + 441] += 0.5 * np.hanning(441)
+    p = tmp_path / name
+    sf.write(p, y.astype(np.float32), SR, subtype="PCM_16")
+    return str(p)
+
+
+def test_short_clip_tempo_is_noted_as_unverified(tmp_path):
+    r = analyze_audio(_click_train(tmp_path, 3.0), suppress_warnings=True)
+    assert r.tempo_bpm is not None
+    assert "tempo from a 3.0 s clip" in r.notes
+    assert "unverified" in r.notes
+
+
+def test_validated_length_tempo_has_no_short_clip_note(tmp_path):
+    r = analyze_audio(_click_train(tmp_path, 16.0), suppress_warnings=True)
+    assert r.tempo_bpm is not None
+    assert "s clip" not in r.notes
+
+
+def test_short_clip_without_tempo_has_no_tempo_note(short_wav):
+    # A steady tone is withheld, and a withheld tempo needs no caveat.
+    r = analyze_audio(short_wav(2.0), suppress_warnings=True)
+    assert r.tempo_bpm is None
+    assert "tempo from a" not in (r.notes or "")
