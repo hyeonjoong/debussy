@@ -57,7 +57,7 @@ from ._tiers import (
 )
 from .report import write_html_report
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 __all__ = [
     "analyze_audio",
     "analyse",
