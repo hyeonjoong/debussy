@@ -62,8 +62,9 @@ items, so a set of stimuli can be heard and compared in one place.
 - Every `Result` field, not only the columns shown, is embedded in the page as
   JSON (the `debussy-results` script element).
 
-On this machine a 3 s clip took 0.5 to 5 s to analyse, so a folder of 200 short
-stimuli takes a few minutes.
+Analysis runs one file at a time. On an Apple-silicon laptop, 200 three-second
+music excerpts took 11 minutes (about 4 s each, at most 6 s); steady tones and
+other simple signals are faster.
 
 The command prints a per-parameter report per file (one progress line per file
 with `--report`) and exits `0` if at least one file was analysed, `1` otherwise. For programmatic use call

@@ -2087,6 +2087,13 @@ def main() -> int:
             if i > 0:
                 print()
             print(f"=== {p} ===")
+        if args.suppress_warnings:
+            # librosa warns when a frame is longer than a short clip's onset
+            # envelope. It is harmless, and in a 200-file run it landed in the
+            # middle of a progress line. Set per file because importing
+            # mosqito puts a "default" filter in front of any set earlier.
+            warnings.filterwarnings("ignore", message=r"n_fft=\d+ is too large",
+                                    category=UserWarning)
         t0 = time.monotonic()
         try:
             r = analyse(p, lyrics=args.lyrics, delivery=args.delivery,
