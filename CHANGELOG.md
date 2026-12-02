@@ -21,9 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   58.665 dB and the A and B medians from 7.8 and 11.695 to 7.78 and 11.68; the
   effect sizes, p and q are unchanged, and no other row changes. Figure 1 is
   regenerated, and labels Cliff's delta and the spectral slope with the
-  Greek letters the caption uses. The 300-track sensitivity draws are not
-  recomputed here (their audio is excerpted on the fly); one row of
-  `parameters_sensitivity_n150.csv` (LB132, 188.35 dB) shows the same artefact.
+  Greek letters the caption uses. In the DEAM sensitivity draws, rebuilt from
+  the source audio and checked to reproduce every stored value under the old
+  rule first, five of 600 values move (LB132 from 188.35 to 42.8 dB); in
+  `sensitivity_power.py` only the fourth significant digit of two dynamic-range
+  p values changes. The FMA draw could not be recomputed (its source archive is
+  no longer available locally) and has no value above 74 dB.
 
 ### Added
 
