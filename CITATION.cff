@@ -34,8 +34,8 @@ identifiers:
 repository-code: "https://github.com/hyeonjoong/debussy"
 url: "https://hyeonjoong.github.io/debussy/"
 license: MIT
-version: 0.5.1
-date-released: "2026-10-29"
+version: 0.6.0
+date-released: "2026-12-02"
 keywords:
   - audio analysis
   - psychoacoustics
