@@ -1153,7 +1153,12 @@ def _aggregate_probes(results: list, file: str, duration_s: float, fs: int,
     are the median across probes; level metrics are overridden with the exact
     whole-file streamed values, and tempo with the values from longer tempo
     windows; onset count is summed; coverage is pooled but NEVER used to
-    certify "clean" (see tier1_items)."""
+    certify "clean" (see tier1_items).
+
+    Truncation clicks and abrupt endings are counts of defects, so they are
+    summed like the onset count, and the largest step is the largest across
+    probes. A median would report a file as clean whenever the defects fall in
+    fewer than half the probes, and could land between two counts."""
     from statistics import median
 
     def med(field):
@@ -1163,6 +1168,14 @@ def _aggregate_probes(results: list, file: str, duration_s: float, fs: int,
     def avg(field):
         vals = [getattr(r, field) for r in results if getattr(r, field) is not None]
         return round(float(sum(vals) / len(vals)), 1) if vals else None
+
+    def total(field):
+        vals = [getattr(r, field) for r in results if getattr(r, field) is not None]
+        return int(sum(vals)) if vals else None
+
+    def largest(field):
+        vals = [getattr(r, field) for r in results if getattr(r, field) is not None]
+        return max(vals) if vals else None
 
     return Result(
         file=file,
@@ -1179,10 +1192,10 @@ def _aggregate_probes(results: list, file: str, duration_s: float, fs: int,
         beat_agreement=tempo_override["beat_agreement"],
         onset_flux=tempo_override["onset_flux"],
         modulation_peak_prominence_db=med("modulation_peak_prominence_db"),
-        truncation_clicks=med("truncation_clicks"),
-        abrupt_endings=med("abrupt_endings"),
+        truncation_clicks=total("truncation_clicks"),
+        abrupt_endings=total("abrupt_endings"),
         event_rate_per_min=med("event_rate_per_min"),
-        truncation_max_step_db=med("truncation_max_step_db"),
+        truncation_max_step_db=largest("truncation_max_step_db"),
         ioi_median_s=med("ioi_median_s"),
         ioi_cv=med("ioi_cv"),
         npvi=med("npvi"),
@@ -1216,6 +1229,11 @@ def analyse(path: str, lyrics: str = "unknown", delivery: str = "unknown",
         y, fs2 = sf.read(path, always_2d=False)
         if y.ndim > 1:
             y = np.mean(y, axis=1)
+        if len(y) == 0:
+            # Otherwise scipy's A-weighting filter fails with a reshape error
+            # that does not mention the file.
+            raise ValueError(f"{os.path.basename(path)}: file contains no "
+                             f"audio samples, nothing to analyse")
         y = y.astype(np.float64)
         return _result_from_signal(y, fs2, os.path.basename(path),
                                    round(len(y) / fs2, 3),
@@ -1320,7 +1338,26 @@ def print_report(r: Result) -> None:
 
 def write_csv(results: list[Result], csv_path: str) -> None:
     fields = list(asdict(results[0]).keys())
-    new_file = not os.path.exists(csv_path)
+    new_file = not os.path.exists(csv_path) or os.path.getsize(csv_path) == 0
+    # Result has gained fields between releases, and DictWriter writes by
+    # position under whatever header the file already has. Appending to a
+    # report started with an older version would shift every value after the
+    # first missing column, silently, so refuse before writing anything.
+    if not new_file:
+        with open(csv_path, newline="", encoding="utf-8") as f:
+            header = next(csv.reader(f), [])
+        if header != fields:
+            missing = [k for k in fields if k not in header]
+            extra = [k for k in header if k not in fields]
+            if missing or extra:
+                diff = (f"missing: {', '.join(missing) or 'none'}; "
+                        f"unexpected: {', '.join(extra) or 'none'}")
+            else:
+                diff = "same fields, different order"
+            raise ValueError(
+                f"{csv_path}: existing header does not match the Result fields "
+                f"of this version ({diff}). Write to a new file instead of "
+                f"appending.")
     with open(csv_path, "a", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fields)
         if new_file:
@@ -1977,7 +2014,11 @@ def main() -> int:
         results.append(r)
 
     if args.csv and results:
-        write_csv(results, args.csv)
+        try:
+            write_csv(results, args.csv)
+        except ValueError as e:
+            print(f"  ERROR: {e}", file=sys.stderr)
+            return 1
         print(f"\n→ wrote {len(results)} row(s) to {args.csv}")
     return 0 if results else 1
 
