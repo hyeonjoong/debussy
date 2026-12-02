@@ -150,3 +150,45 @@ def test_cli_folder_with_no_audio_exits_nonzero(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["debussy", str(tmp_path)])
     assert main() == 1
     assert "no audio files" in capsys.readouterr().err
+
+
+# --- Parallel analysis (--jobs) --------------------------------------------------
+# Files may finish in any order across worker processes; the CSV and the report
+# must still follow the input order and hold the same values as a serial run.
+
+def test_parallel_run_matches_serial_run(stimuli, tmp_path, monkeypatch, capsys):
+    out = {}
+    for jobs in ("1", "2"):
+        csv_path = tmp_path / f"j{jobs}.csv"
+        monkeypatch.setattr("sys.argv", ["debussy", str(stimuli), "--csv", str(csv_path),
+                                         "--report", str(tmp_path / f"j{jobs}.html"),
+                                         "--suppress-warnings", "--jobs", jobs])
+        assert main() == 0
+        out[jobs] = csv_path.read_text(encoding="utf-8")
+    assert out["1"] == out["2"]
+    stdout = capsys.readouterr().out
+    assert "2 at a time" in stdout
+    page = (tmp_path / "j2.html").read_text(encoding="utf-8")
+    assert "3 file(s) analysed, 1 failed" in page
+
+
+@pytest.mark.parametrize("value, ok", [("1", True), ("4", True), ("auto", True),
+                                       ("0", False), ("-2", False), ("many", False)])
+def test_jobs_argument(value, ok):
+    import argparse
+    from debussy._core import _jobs_arg
+    if ok:
+        assert _jobs_arg(value) >= 1
+    else:
+        with pytest.raises(argparse.ArgumentTypeError):
+            _jobs_arg(value)
+
+
+def test_parallel_run_restores_thread_settings(stimuli, tmp_path, monkeypatch):
+    import os
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+    monkeypatch.setattr("sys.argv", ["debussy", str(stimuli), "--report",
+                                     str(tmp_path / "r.html"), "--suppress-warnings",
+                                     "--jobs", "2"])
+    assert main() == 0
+    assert "OMP_NUM_THREADS" not in os.environ
