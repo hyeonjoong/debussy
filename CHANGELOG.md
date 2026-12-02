@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   leaves the file unchanged; the CLI prints the message and exits 1. An
   existing empty file now gets a header, where before its first data row was
   read back as one.
+- A file with no audio samples now raises `ValueError` naming the file and
+  saying it is empty. It used to fail inside scipy's A-weighting filter with
+  "cannot reshape array of size 0 into shape (0)", which the CLI printed as
+  the only explanation.
 
 ## [0.5.1] - 2026-10-29
 
