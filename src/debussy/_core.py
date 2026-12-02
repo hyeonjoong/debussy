@@ -2028,11 +2028,38 @@ def plot_tier_compliance(r: Result):
     return fig
 
 
+#: Extensions picked up when a folder is given on the command line.
+AUDIO_EXTENSIONS = (".wav", ".flac", ".ogg", ".oga", ".aif", ".aiff", ".mp3")
+
+
+def _expand_inputs(paths: list) -> list:
+    """Replace each folder in ``paths`` with the audio files directly inside
+    it, sorted by name. Hidden files are skipped, which also drops the "._"
+    resource-fork twins macOS writes next to every file on some drives."""
+    out = []
+    for p in paths:
+        if os.path.isdir(p):
+            out.extend(os.path.join(p, f) for f in sorted(os.listdir(p))
+                       if f.lower().endswith(AUDIO_EXTENSIONS)
+                       and not f.startswith(".")
+                       and os.path.isfile(os.path.join(p, f)))
+        else:
+            out.append(p)
+    return out
+
+
 def main() -> int:
+    import time
+
     ap = argparse.ArgumentParser(
         description="Compute the 11-item minimum acoustic reporting guideline for audio file(s).")
-    ap.add_argument("files", nargs="+", help="Audio file(s) (wav/flac/mp3 — anything soundfile/librosa can read)")
+    ap.add_argument("files", nargs="+",
+                    help="Audio file(s) or folder(s) (wav/flac/mp3, anything soundfile/librosa "
+                         "can read). A folder stands for the audio files directly inside it.")
     ap.add_argument("--csv", help="Append results to this CSV file (created if missing)")
+    ap.add_argument("--report", metavar="HTML",
+                    help="Write an HTML report with an audio player on every row. "
+                         "Prints one progress line per file instead of the full report.")
     ap.add_argument("--lyrics", choices=["yes", "no", "unknown"], default="unknown",
                     help="Item #9 — lyrics presence")
     ap.add_argument("--delivery", default="unknown",
@@ -2043,32 +2070,57 @@ def main() -> int:
                     help="Silence mosqito's 'resampled to 48 kHz' notice and the full-scale clipping warning")
     args = ap.parse_args()
 
-    results = []
-    for i, p in enumerate(args.files):
+    files = _expand_inputs(args.files)
+    if not files:
+        print("no audio files found in: " + ", ".join(args.files), file=sys.stderr)
+        return 1
+    brief = bool(args.report)
+    n = len(files)
+    results, analysed_paths, errors = [], [], []
+    for i, p in enumerate(files):
         if not os.path.exists(p):
             print(f"SKIP (not found): {p}", file=sys.stderr)
             continue
-        if i > 0:
-            print()
-        print(f"=== {p} ===")
+        if brief:
+            print(f"[{i + 1}/{n}] {p} ", end="", flush=True)
+        else:
+            if i > 0:
+                print()
+            print(f"=== {p} ===")
+        t0 = time.monotonic()
         try:
             r = analyse(p, lyrics=args.lyrics, delivery=args.delivery,
                         calibration_offset_db=args.calibration_offset_db,
                         suppress_warnings=args.suppress_warnings)
         except Exception as e:
+            if brief:
+                print("failed")
             print(f"  ERROR: {e}", file=sys.stderr)
+            errors.append((p, str(e)))
             continue
-        print_report(r)
+        if brief:
+            print(f"ok ({time.monotonic() - t0:.1f} s)", flush=True)
+        else:
+            print_report(r)
         results.append(r)
+        analysed_paths.append(p)
 
+    status = 0 if results else 1
     if args.csv and results:
         try:
             write_csv(results, args.csv)
         except ValueError as e:
             print(f"  ERROR: {e}", file=sys.stderr)
-            return 1
-        print(f"\n→ wrote {len(results)} row(s) to {args.csv}")
-    return 0 if results else 1
+            status = 1
+        else:
+            print(f"\nwrote {len(results)} row(s) to {args.csv}")
+    if args.report and (results or errors):
+        from .report import write_html_report
+        write_html_report(results, args.report, audio_paths=analysed_paths,
+                          errors=errors)
+        print(f"wrote the report for {len(results)} file(s) to {args.report}"
+              + (f" ({len(errors)} failed)" if errors else ""))
+    return status
 
 
 if __name__ == "__main__":

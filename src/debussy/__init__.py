@@ -55,6 +55,7 @@ from ._tiers import (
     parameter,
     parameters_in_tier,
 )
+from .report import write_html_report
 
 __version__ = "0.5.1"
 __all__ = [
@@ -63,6 +64,7 @@ __all__ = [
     "Result",
     "print_report",
     "write_csv",
+    "write_html_report",
     "beat_agreement",
     "onset_flux",
     "timing_regularity",
